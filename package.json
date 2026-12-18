@@ -1,0 +1,21 @@
+{
+  "name": "egov-law-sync",
+  "version": "0.1.0",
+  "description": "Sync Japanese statutes from e-Gov Law API v2 into Obsidian Markdown.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "node esbuild.config.mjs production",
+    "test": "node test/smoke.mjs"
+  },
+  "keywords": ["obsidian", "e-gov", "law"],
+  "author": "shuseiono",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "builtin-modules": "^3.3.0",
+    "esbuild": "^0.20.0",
+    "obsidian": "latest",
+    "typescript": "^5.3.3"
+  }
+}
