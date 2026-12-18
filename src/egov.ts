@@ -2,7 +2,7 @@
 
 export const API_BASE = "https://laws.e-gov.go.jp/api/2";
 export const GENERATOR_NOTE = "egov-law-sync（手編集禁止・再同期で上書き）";
-export const USER_AGENT = "egov-law-sync/0.1.0 (+https://laws.e-gov.go.jp/)";
+export const USER_AGENT = "egov-law-sync/0.1.1 (+https://laws.e-gov.go.jp/)";
 
 export const RIGHTS_SOURCE_LINE =
 	"出典：e-Gov法令検索（デジタル庁）https://laws.e-gov.go.jp/";
@@ -14,9 +14,12 @@ export function rightsFooter(): string {
 }
 
 export class ApiError extends Error {
-	constructor(message: string) {
+	status?: number;
+
+	constructor(message: string, status?: number) {
 		super(message);
 		this.name = "ApiError";
+		this.status = status;
 	}
 }
 
@@ -686,6 +689,7 @@ export function buildIndexMarkdown(
 	articleCount: number,
 	futureNotes: readonly string[],
 	indexBodyLines: readonly string[],
+	pendingCurrentRevisionNotes: readonly string[] = [],
 ): string {
 	const lines = ["---"];
 	lines.push("tags: [種別/法令]");
@@ -700,6 +704,13 @@ export function buildIndexMarkdown(
 	lines.push(`条数: ${articleCount}`);
 	lines.push(`最終同期日: ${todayIso()}`);
 	lines.push("---");
+	if (pendingCurrentRevisionNotes.length) {
+		lines.push("> **現行版の条文データ**");
+		for (const note of pendingCurrentRevisionNotes) {
+			lines.push(`> - ${note}`);
+		}
+		lines.push("");
+	}
 	if (futureNotes.length) {
 		lines.push("> **施行予定の改正**");
 		for (const note of futureNotes) {
@@ -1170,6 +1181,140 @@ function asObject(v: JsonValue): JsonObject | null {
 	return null;
 }
 
+function revisionsArrayFromPayload(
+	revisionsPayload: JsonObject | null,
+): JsonObject[] {
+	const revList = revisionsPayload?.revisions;
+	if (!Array.isArray(revList)) {
+		return [];
+	}
+	return revList.filter(
+		(x): x is JsonObject =>
+			!!x && typeof x === "object" && !Array.isArray(x),
+	);
+}
+
+function findCurrentEnforcedRevision(
+	revisions: readonly JsonObject[],
+): JsonObject | undefined {
+	return revisions.find(
+		(r) => String(r.current_revision_status ?? "") === "CurrentEnforced",
+	);
+}
+
+function findLatestPreviousEnforced(
+	revisions: readonly JsonObject[],
+): JsonObject | undefined {
+	const prev = revisions.filter(
+		(r) => String(r.current_revision_status ?? "") === "PreviousEnforced",
+	);
+	if (!prev.length) {
+		return undefined;
+	}
+	return [...prev].sort((a, b) => {
+		const da = String(a.amendment_enforcement_date ?? "");
+		const db = String(b.amendment_enforcement_date ?? "");
+		return db.localeCompare(da);
+	})[0];
+}
+
+function isoDayBefore(isoDate: string): string | null {
+	const d = parseIsoDate(isoDate);
+	if (!d) {
+		return null;
+	}
+	d.setDate(d.getDate() - 1);
+	const y = d.getFullYear();
+	const m = String(d.getMonth() + 1).padStart(2, "0");
+	const day = String(d.getDate()).padStart(2, "0");
+	return `${y}-${m}-${day}`;
+}
+
+/** PreviousEnforced fallback when GET /law_data/{lawId} returns HTTP 404. */
+async function fetchLawDataWithPreviousFallback(
+	request: RequestFn,
+	lawId: string,
+	revisions: readonly JsonObject[],
+): Promise<{
+	lawData: JsonObject;
+	warning: string;
+	pendingCurrentRevisionNotes: string[];
+}> {
+	try {
+		const data = asObject(await apiGet(request, `/law_data/${lawId}`));
+		if (!data) {
+			throw new ApiError("law_data response invalid");
+		}
+		return {
+			lawData: data,
+			warning: "",
+			pendingCurrentRevisionNotes: [],
+		};
+	} catch (e) {
+		if (!(e instanceof ApiError) || e.status !== 404) {
+			throw e;
+		}
+	}
+
+	const current = findCurrentEnforcedRevision(revisions);
+	const previous = findLatestPreviousEnforced(revisions);
+	if (!previous) {
+		throw new ApiError(
+			"法令データが取得できません（HTTP 404）。e-Govに現行施行版の条文データが未公開で、代替となる以前の施行版も見つかりませんでした / Law data not found (HTTP 404). The current revision body is not available on e-Gov and no PreviousEnforced revision exists.",
+			404,
+		);
+	}
+
+	const previousRevisionId = String(previous.law_revision_id ?? "");
+	if (!previousRevisionId) {
+		throw new ApiError(
+			`法令データが取得できません（HTTP 404）/ Law data not found (HTTP 404) for ${lawId}`,
+			404,
+		);
+	}
+
+	const currentEnfDate = String(current?.amendment_enforcement_date ?? "");
+	const previousEnfDate = String(previous.amendment_enforcement_date ?? "");
+
+	let lawData: JsonObject | null = null;
+	try {
+		lawData = asObject(
+			await apiGet(request, `/law_data/${previousRevisionId}`),
+		);
+	} catch (e2) {
+		if (e2 instanceof ApiError && e2.status === 404 && currentEnfDate) {
+			const asof = isoDayBefore(currentEnfDate);
+			if (asof) {
+				lawData = asObject(
+					await apiGet(request, `/law_data/${lawId}`, { asof }),
+				);
+			} else {
+				throw e2;
+			}
+		} else {
+			throw e2;
+		}
+	}
+
+	if (!lawData) {
+		throw new ApiError(
+			`法令データが取得できません（HTTP 404）/ Law data not found (HTTP 404) for ${lawId}`,
+			404,
+		);
+	}
+
+	const currentDateLabel = currentEnfDate || "（日付不明）";
+	const previousDateLabel = previousEnfDate || "（日付不明）";
+	const warning =
+		`e-Govに施行日 ${currentDateLabel} の現行施行版の条文データがまだ公開されていません。代替として施行日 ${previousDateLabel} の以前の施行版を同期しました。公開後に「Update all synced laws」で現行版を取り込んでください。 / ` +
+		`The current enforced revision body (enforced ${currentDateLabel}) is not yet available on e-Gov; synced the previous enforced revision (enforced ${previousDateLabel}) instead. Run "Update all synced laws" once the new revision is published.`;
+	const pendingCurrentRevisionNotes = [
+		`施行日 ${currentDateLabel} の現行施行版はe-Govに条文データが未公開です。本インデックスは施行日 ${previousDateLabel} の版を反映しています。`,
+	];
+
+	return { lawData, warning, pendingCurrentRevisionNotes };
+}
+
 export function iterOldFulltextRelativePaths(
 	outputFolder: string,
 	officialTitle: string,
@@ -1242,14 +1387,14 @@ export async function buildSyncPlan(
 		JSON.stringify([...aliases].sort());
 	entry.aliases = aliases;
 
-	const lawData = asObject(
-		await apiGet(request, `/law_data/${lawId}`),
-	);
 	const revisionsPayload = asObject(
 		await apiGet(request, `/law_revisions/${lawId}`),
 	);
-	if (!lawData) {
-		throw new ApiError("law_data response invalid");
+	const revisions = revisionsArrayFromPayload(revisionsPayload);
+	const { lawData, warning: lawDataFallbackWarning, pendingCurrentRevisionNotes } =
+		await fetchLawDataWithPreviousFallback(request, lawId, revisions);
+	if (lawDataFallbackWarning) {
+		warnings.push(lawDataFallbackWarning);
 	}
 
 	const lawInfo = asObject(lawData.law_info) ?? {};
@@ -1364,13 +1509,6 @@ export async function buildSyncPlan(
 	const indexLines = indexState.lines.map((ln) =>
 		ln.replace("{LAW}", lawName),
 	);
-	const revList = revisionsPayload?.revisions;
-	const revisions = Array.isArray(revList)
-		? revList.filter(
-				(x): x is JsonObject =>
-					!!x && typeof x === "object" && !Array.isArray(x),
-			)
-		: [];
 	const futureNotes = futureRevisionNotes(revisions);
 	const indexMd = buildIndexMarkdown(
 		lawName,
@@ -1382,6 +1520,7 @@ export async function buildSyncPlan(
 		articles.length,
 		futureNotes,
 		indexLines,
+		pendingCurrentRevisionNotes,
 	);
 	const oldIndex = await input.readFile(indexRelativePath);
 	let indexStatus: "written" | "unchanged" = "unchanged";

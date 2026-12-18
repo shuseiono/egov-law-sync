@@ -89,10 +89,12 @@ export default class EgovLawSyncPlugin extends Plugin {
 					Accept: "application/json",
 					"User-Agent": USER_AGENT,
 				},
+				throw: false,
 			});
 			if (resp.status >= 400) {
 				throw new ApiError(
 					`HTTP ${resp.status} from ${url} / HTTP ${resp.status}`,
+					resp.status,
 				);
 			}
 			const json = resp.json;

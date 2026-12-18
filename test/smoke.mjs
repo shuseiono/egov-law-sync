@@ -42,6 +42,14 @@ for (const key of abbrKeys) {
 if (!egovSrc.includes("BUILTIN_ALIASES")) {
 	errors.push("src/egov.ts missing BUILTIN_ALIASES");
 }
+if (!egovSrc.includes(`egov-law-sync/${manifest.version}`)) {
+	errors.push(
+		`src/egov.ts USER_AGENT must contain manifest version ${manifest.version}`,
+	);
+}
+if (!egovSrc.includes("PreviousEnforced fallback")) {
+	errors.push("src/egov.ts missing PreviousEnforced fallback marker");
+}
 
 if (errors.length) {
 	console.error("smoke test FAILED:");
