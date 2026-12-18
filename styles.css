@@ -1,0 +1,38 @@
+.egov-law-sync-modal .setting-item-info {
+  flex-grow: 1;
+}
+
+.egov-law-sync-candidates {
+  max-height: 360px;
+  overflow-y: auto;
+  margin: 0.75rem 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 0.25rem;
+}
+
+.egov-law-sync-candidate {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.65rem;
+  margin: 0.15rem 0;
+  border-radius: 4px;
+  border: none;
+  background: var(--background-secondary);
+  cursor: pointer;
+}
+
+.egov-law-sync-candidate:hover {
+  background: var(--background-modifier-hover);
+}
+
+.egov-law-sync-candidate-title {
+  font-weight: 600;
+}
+
+.egov-law-sync-candidate-meta {
+  font-size: 0.85em;
+  color: var(--text-muted);
+  margin-top: 0.15rem;
+}
