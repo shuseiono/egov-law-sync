@@ -2,7 +2,7 @@
 
 export const API_BASE = "https://laws.e-gov.go.jp/api/2";
 export const GENERATOR_NOTE = "egov-law-sync（手編集禁止・再同期で上書き）";
-export const USER_AGENT = "egov-law-sync/0.1.1 (+https://laws.e-gov.go.jp/)";
+export const USER_AGENT = "egov-law-sync/0.1.2 (+https://laws.e-gov.go.jp/)";
 
 export const RIGHTS_SOURCE_LINE =
 	"出典：e-Gov法令検索（デジタル庁）https://laws.e-gov.go.jp/";
