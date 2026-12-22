@@ -15,20 +15,17 @@ import {
 	ApiError,
 	Ledger,
 	LawSummary,
+	RequestFn,
 	SyncPlan,
 	USER_AGENT,
 	buildSyncPlan,
+	coerceJsonValue,
 	formatCandidateLine,
 	parseLedger,
 	resolveLawRecord,
 	searchLaws,
 	serializeLedger,
 } from "./egov";
-
-type RequestFn = (
-	path: string,
-	params?: Record<string, string>,
-) => Promise<import("./egov").JsonValue>;
 
 interface EgovLawSyncSettings {
 	outputFolder: string;
@@ -41,6 +38,24 @@ const DEFAULT_SETTINGS: EgovLawSyncSettings = {
 	includeSupplementary: false,
 	trashOldFulltext: true,
 };
+
+function parsePartialSettings(raw: unknown): Partial<EgovLawSyncSettings> {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+		return {};
+	}
+	const obj = raw as Record<string, unknown>;
+	const partial: Partial<EgovLawSyncSettings> = {};
+	if (typeof obj.outputFolder === "string") {
+		partial.outputFolder = obj.outputFolder;
+	}
+	if (typeof obj.includeSupplementary === "boolean") {
+		partial.includeSupplementary = obj.includeSupplementary;
+	}
+	if (typeof obj.trashOldFulltext === "boolean") {
+		partial.trashOldFulltext = obj.trashOldFulltext;
+	}
+	return partial;
+}
 
 const LEDGER_NAME = "_laws.json";
 
@@ -97,21 +112,19 @@ export default class EgovLawSyncPlugin extends Plugin {
 					resp.status,
 				);
 			}
-			const json = resp.json;
+			const json: unknown = resp.json;
 			if (json === null || json === undefined) {
 				const text = resp.text?.slice(0, 200) ?? "";
 				throw new ApiError(`Non-JSON response from ${url}: ${text}`);
 			}
-			return json as import("./egov").JsonValue;
+			return coerceJsonValue(json);
 		};
 	}
 
 	async loadSettings(): Promise<void> {
-		this.settings = Object.assign(
-			{},
-			DEFAULT_SETTINGS,
-			await this.loadData(),
-		);
+		const raw: unknown = await this.loadData();
+		const saved = parsePartialSettings(raw);
+		this.settings = { ...DEFAULT_SETTINGS, ...saved };
 	}
 
 	async saveSettings(): Promise<void> {
@@ -198,7 +211,7 @@ export default class EgovLawSyncPlugin extends Plugin {
 			if (!(file instanceof TFile)) {
 				continue;
 			}
-			await this.app.vault.trash(file, false);
+			await this.app.fileManager.trashFile(file);
 		}
 	}
 
@@ -342,7 +355,8 @@ class EgovLawSyncSettingTab extends PluginSettingTab {
 	display(): void {
 		const { containerEl } = this;
 		containerEl.empty();
-		containerEl.createEl("h2", { text: "e-Gov Law Sync" });
+
+		new Setting(containerEl).setName("e-Gov Law Sync").setHeading();
 
 		new Setting(containerEl)
 			.setName("Output folder / 出力フォルダ")

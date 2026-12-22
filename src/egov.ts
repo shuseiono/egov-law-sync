@@ -2,7 +2,7 @@
 
 export const API_BASE = "https://laws.e-gov.go.jp/api/2";
 export const GENERATOR_NOTE = "egov-law-sync（手編集禁止・再同期で上書き）";
-export const USER_AGENT = "egov-law-sync/0.1.2 (+https://laws.e-gov.go.jp/)";
+export const USER_AGENT = "egov-law-sync/0.1.3 (+https://laws.e-gov.go.jp/)";
 
 export const RIGHTS_SOURCE_LINE =
 	"出典：e-Gov法令検索（デジタル庁）https://laws.e-gov.go.jp/";
@@ -38,6 +38,18 @@ export interface JsonObject {
 	[key: string]: JsonValue;
 }
 
+export function asObject(v: JsonValue | unknown): JsonObject | null {
+	if (v && typeof v === "object" && !Array.isArray(v)) {
+		return v as JsonObject;
+	}
+	return null;
+}
+
+/** Narrow `requestUrl` JSON body to {@link JsonValue} without changing parsed data. */
+export function coerceJsonValue(value: unknown): JsonValue {
+	return value as JsonValue;
+}
+
 export type LawSummary = JsonObject;
 export type RequestFn = (
 	path: string,
@@ -66,7 +78,7 @@ export function nowIso(): string {
 	return d.toISOString();
 }
 
-const YAML_SPECIAL = /[:#\[\]{}|>&*!%@`",]/;
+const YAML_SPECIAL = /[:#[\]{}|>&*!%@`",]/;
 
 export function yamlScalar(value: string): string {
 	if (YAML_SPECIAL.test(value) || value.trim() !== value) {
@@ -114,8 +126,8 @@ export function extractText(node: JsonValue): string {
 		if (typeof n === "string") {
 			parts.push(n);
 		} else if (n && typeof n === "object" && !Array.isArray(n)) {
-			const obj = n as JsonObject;
-			if (obj.tag === "Rt") {
+			const obj = asObject(n);
+			if (!obj || obj.tag === "Rt") {
 				return;
 			}
 			const children = obj.children;
@@ -137,17 +149,18 @@ export function titleText(node: JsonObject): string {
 		return "";
 	}
 	for (const c of children) {
-		if (c && typeof c === "object" && !Array.isArray(c)) {
-			const child = c as JsonObject;
-			const t = String(child.tag ?? "");
-			if (
-				t === "PartTitle" ||
-				t === "ChapterTitle" ||
-				t === "SectionTitle" ||
-				t === "ArticleTitle"
-			) {
-				return extractText(child).trim();
-			}
+		const child = asObject(c);
+		if (!child) {
+			continue;
+		}
+		const t = String(child.tag ?? "");
+		if (
+			t === "PartTitle" ||
+			t === "ChapterTitle" ||
+			t === "SectionTitle" ||
+			t === "ArticleTitle"
+		) {
+			return extractText(child).trim();
 		}
 	}
 	return "";
@@ -159,12 +172,10 @@ export function isDeletedArticle(article: JsonObject): boolean {
 	const children = article.children;
 	if (Array.isArray(children)) {
 		for (const c of children) {
-			if (c && typeof c === "object" && !Array.isArray(c)) {
-				const child = c as JsonObject;
-				if (child.tag === "ArticleTitle") {
-					title = extractText(child);
-					break;
-				}
+			const child = asObject(c);
+			if (child?.tag === "ArticleTitle") {
+				title = extractText(child);
+				break;
 			}
 		}
 	}
@@ -178,12 +189,10 @@ export function articleCaption(article: JsonObject): string | null {
 		return null;
 	}
 	for (const c of children) {
-		if (c && typeof c === "object" && !Array.isArray(c)) {
-			const child = c as JsonObject;
-			if (child.tag === "ArticleCaption") {
-				const s = extractText(child).trim();
-				return s || null;
-			}
+		const child = asObject(c);
+		if (child?.tag === "ArticleCaption") {
+			const s = extractText(child).trim();
+			return s || null;
 		}
 	}
 	return null;
@@ -208,11 +217,9 @@ export function formatSentenceLines(node: JsonObject): string[] {
 		const children = node.children;
 		if (Array.isArray(children)) {
 			for (const c of children) {
-				if (c && typeof c === "object" && !Array.isArray(c)) {
-					const child = c as JsonObject;
-					if (child.tag === "Sentence") {
-						emitSentenceBlock(child);
-					}
+				const child = asObject(c);
+				if (child?.tag === "Sentence") {
+					emitSentenceBlock(child);
 				}
 			}
 		}
@@ -221,8 +228,9 @@ export function formatSentenceLines(node: JsonObject): string[] {
 	const children = node.children;
 	if (Array.isArray(children)) {
 		for (const c of children) {
-			if (c && typeof c === "object" && !Array.isArray(c)) {
-				lines.push(...formatSentenceLines(c as JsonObject));
+			const child = asObject(c);
+			if (child) {
+				lines.push(...formatSentenceLines(child));
 			}
 		}
 	}
@@ -234,23 +242,19 @@ export function formatItemLine(item: JsonObject): string {
 	const children = item.children;
 	if (Array.isArray(children)) {
 		for (const c of children) {
-			if (c && typeof c === "object" && !Array.isArray(c)) {
-				const child = c as JsonObject;
-				if (child.tag === "ItemTitle") {
-					title = extractText(child).trim();
-					break;
-				}
+			const child = asObject(c);
+			if (child?.tag === "ItemTitle") {
+				title = extractText(child).trim();
+				break;
 			}
 		}
 	}
 	const restLines: string[] = [];
 	if (Array.isArray(children)) {
 		for (const c of children) {
-			if (c && typeof c === "object" && !Array.isArray(c)) {
-				const child = c as JsonObject;
-				if (child.tag === "ItemSentence") {
-					restLines.push(...formatSentenceLines(child));
-				}
+			const child = asObject(c);
+			if (child?.tag === "ItemSentence") {
+				restLines.push(...formatSentenceLines(child));
 			}
 		}
 	}
@@ -269,25 +273,27 @@ export function formatSubitemLine(sub: JsonObject): string {
 	const children = sub.children;
 	if (Array.isArray(children)) {
 		for (const c of children) {
-			if (c && typeof c === "object" && !Array.isArray(c)) {
-				const child = c as JsonObject;
-				const t = String(child.tag ?? "");
-				if (t === "Subitem1Title" || t === "Subitem2Title") {
-					title = extractText(child).trim();
-					break;
-				}
+			const child = asObject(c);
+			if (!child) {
+				continue;
+			}
+			const t = String(child.tag ?? "");
+			if (t === "Subitem1Title" || t === "Subitem2Title") {
+				title = extractText(child).trim();
+				break;
 			}
 		}
 	}
 	const restLines: string[] = [];
 	if (Array.isArray(children)) {
 		for (const c of children) {
-			if (c && typeof c === "object" && !Array.isArray(c)) {
-				const child = c as JsonObject;
-				const t = String(child.tag ?? "");
-				if (t === "Subitem1Sentence" || t === "Subitem2Sentence") {
-					restLines.push(...formatSentenceLines(child));
-				}
+			const child = asObject(c);
+			if (!child) {
+				continue;
+			}
+			const t = String(child.tag ?? "");
+			if (t === "Subitem1Sentence" || t === "Subitem2Sentence") {
+				restLines.push(...formatSentenceLines(child));
 			}
 		}
 	}
@@ -311,12 +317,13 @@ export function tableToMarkdown(table: JsonObject): string[] {
 			const children = node.children;
 			if (Array.isArray(children)) {
 				for (const c of children) {
-					if (c && typeof c === "object" && !Array.isArray(c)) {
-						const child = c as JsonObject;
-						const ct = String(child.tag ?? "");
-						if (ct === "TableColumn" || ct === "TableCell") {
-							row.push(extractText(child).trim());
-						}
+					const child = asObject(c);
+					if (!child) {
+						continue;
+					}
+					const ct = String(child.tag ?? "");
+					if (ct === "TableColumn" || ct === "TableCell") {
+						row.push(extractText(child).trim());
 					}
 				}
 			}
@@ -327,8 +334,9 @@ export function tableToMarkdown(table: JsonObject): string[] {
 		const children = node.children;
 		if (Array.isArray(children)) {
 			for (const c of children) {
-				if (c && typeof c === "object" && !Array.isArray(c)) {
-					collectRows(c as JsonObject);
+				const child = asObject(c);
+				if (child) {
+					collectRows(child);
 				}
 			}
 		}
@@ -357,10 +365,10 @@ export function formatArticleBody(article: JsonObject): string {
 	}
 
 	for (const childVal of children) {
-		if (!childVal || typeof childVal !== "object" || Array.isArray(childVal)) {
+		const child = asObject(childVal);
+		if (!child) {
 			continue;
 		}
-		const child = childVal as JsonObject;
 		const tag = child.tag;
 		if (tag === "ArticleCaption" || tag === "ArticleTitle") {
 			continue;
@@ -370,21 +378,19 @@ export function formatArticleBody(article: JsonObject): string {
 			const pChildren = child.children;
 			if (Array.isArray(pChildren)) {
 				for (const c of pChildren) {
-					if (c && typeof c === "object" && !Array.isArray(c)) {
-						const pc = c as JsonObject;
-						if (pc.tag === "ParagraphNum") {
-							pnum = extractText(pc).trim();
-						}
+					const pc = asObject(c);
+					if (pc?.tag === "ParagraphNum") {
+						pnum = extractText(pc).trim();
 					}
 				}
 			}
 			let bodyLines: string[] = [];
 			if (Array.isArray(pChildren)) {
 				for (const c of pChildren) {
-					if (!c || typeof c !== "object" || Array.isArray(c)) {
+					const pc = asObject(c);
+					if (!pc) {
 						continue;
 					}
-					const pc = c as JsonObject;
 					const pt = pc.tag;
 					if (pt === "ParagraphNum") {
 						continue;
@@ -502,12 +508,10 @@ export function formatSupplementary(node: JsonObject): string {
 	const children = node.children;
 	if (Array.isArray(children)) {
 		for (const c of children) {
-			if (c && typeof c === "object" && !Array.isArray(c)) {
-				const child = c as JsonObject;
-				if (child.tag === "SupplProvisionLabel") {
-					label = extractText(child).trim();
-					break;
-				}
+			const child = asObject(c);
+			if (child?.tag === "SupplProvisionLabel") {
+				label = extractText(child).trim();
+				break;
 			}
 		}
 	}
@@ -536,10 +540,10 @@ export function walkLawBody(
 	const supplementaryParts = opts.supplementaryParts ?? [];
 	let inMain = opts.inMain ?? false;
 
-	if (!node || typeof node !== "object" || Array.isArray(node)) {
+	const obj = asObject(node);
+	if (!obj) {
 		return;
 	}
-	const obj = node as JsonObject;
 	const tag = String(obj.tag ?? "");
 
 	if (tag === "MainProvision") {
@@ -578,11 +582,8 @@ export function walkLawBody(
 		if (!inMain) {
 			return;
 		}
-		const attr = obj.attr;
-		const num =
-			attr && typeof attr === "object" && !Array.isArray(attr)
-				? String((attr as JsonObject).Num ?? "")
-				: "";
+		const attr = asObject(obj.attr);
+		const num = attr ? String(attr.Num ?? "") : "";
 		const cap = articleCaption(obj);
 		const deleted = isDeletedArticle(obj);
 		const body = deleted ? "" : formatArticleBody(obj);
@@ -894,48 +895,35 @@ export const BUILTIN_ALIASES: Record<string, string> = {
 };
 
 export function revisionTitle(law: LawSummary): string {
-	const ri = law.revision_info;
-	if (ri && typeof ri === "object" && !Array.isArray(ri)) {
-		return String((ri as JsonObject).law_title ?? "");
-	}
-	return "";
+	const ri = asObject(law.revision_info);
+	return ri ? String(ri.law_title ?? "") : "";
 }
 
 export function revisionStatus(law: LawSummary): string {
-	const ri = law.revision_info;
-	if (ri && typeof ri === "object" && !Array.isArray(ri)) {
-		return String((ri as JsonObject).current_revision_status ?? "");
-	}
-	return "";
+	const ri = asObject(law.revision_info);
+	return ri ? String(ri.current_revision_status ?? "") : "";
 }
 
 export function lawIdOf(law: LawSummary): string {
-	const li = law.law_info;
-	if (li && typeof li === "object" && !Array.isArray(li)) {
-		return String((li as JsonObject).law_id ?? "");
-	}
-	return "";
+	const li = asObject(law.law_info);
+	return li ? String(li.law_id ?? "") : "";
 }
 
 export function enforcementDate(law: LawSummary): string {
-	const ri = law.revision_info;
-	if (ri && typeof ri === "object" && !Array.isArray(ri)) {
-		const r = ri as JsonObject;
-		return String(
-			r.amendment_enforcement_date ??
-				r.amendment_scheduled_enforcement_date ??
-				"",
-		);
+	const ri = asObject(law.revision_info);
+	if (!ri) {
+		return "";
 	}
-	return "";
+	return String(
+		ri.amendment_enforcement_date ??
+			ri.amendment_scheduled_enforcement_date ??
+			"",
+	);
 }
 
 export function lawNumOf(law: LawSummary): string {
-	const li = law.law_info;
-	if (li && typeof li === "object" && !Array.isArray(li)) {
-		return String((li as JsonObject).law_num ?? "");
-	}
-	return "";
+	const li = asObject(law.law_info);
+	return li ? String(li.law_num ?? "") : "";
 }
 
 export function pickCurrentEnforced(laws: LawSummary[]): LawSummary {
@@ -992,10 +980,11 @@ export function formatCandidateLine(index: number, law: LawSummary): string {
 }
 
 export function lawsFromListPayload(data: JsonValue): LawSummary[] {
-	if (!data || typeof data !== "object" || Array.isArray(data)) {
+	const root = asObject(data);
+	if (!root) {
 		return [];
 	}
-	const laws = (data as JsonObject).laws;
+	const laws = root.laws;
 	if (!Array.isArray(laws)) {
 		return [];
 	}
@@ -1172,13 +1161,6 @@ export interface SyncPlanInput {
 	pick?: number | null;
 	ledger: Ledger;
 	readFile: (relativePath: string) => Promise<string | null>;
-}
-
-function asObject(v: JsonValue): JsonObject | null {
-	if (v && typeof v === "object" && !Array.isArray(v)) {
-		return v as JsonObject;
-	}
-	return null;
 }
 
 function revisionsArrayFromPayload(
