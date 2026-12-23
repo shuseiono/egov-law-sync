@@ -356,8 +356,6 @@ class EgovLawSyncSettingTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 
-		new Setting(containerEl).setName("e-Gov Law Sync").setHeading();
-
 		new Setting(containerEl)
 			.setName("Output folder / 出力フォルダ")
 			.setDesc("法令ノートの保存先（既定: 法文）")

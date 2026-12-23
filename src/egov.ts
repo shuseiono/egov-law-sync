@@ -2,7 +2,7 @@
 
 export const API_BASE = "https://laws.e-gov.go.jp/api/2";
 export const GENERATOR_NOTE = "egov-law-sync（手編集禁止・再同期で上書き）";
-export const USER_AGENT = "egov-law-sync/0.1.3 (+https://laws.e-gov.go.jp/)";
+export const USER_AGENT = "egov-law-sync/0.1.4 (+https://laws.e-gov.go.jp/)";
 
 export const RIGHTS_SOURCE_LINE =
 	"出典：e-Gov法令検索（デジタル庁）https://laws.e-gov.go.jp/";
@@ -38,7 +38,7 @@ export interface JsonObject {
 	[key: string]: JsonValue;
 }
 
-export function asObject(v: JsonValue | unknown): JsonObject | null {
+export function asObject(v: unknown): JsonObject | null {
 	if (v && typeof v === "object" && !Array.isArray(v)) {
 		return v as JsonObject;
 	}
@@ -347,7 +347,13 @@ export function tableToMarkdown(table: JsonObject): string[] {
 		return [];
 	}
 	const width = Math.max(...rows.map((r) => r.length));
-	const norm = rows.map((r) => [...r, ...Array(width - r.length).fill("")]);
+	const norm = rows.map((r) => {
+		const padded = [...r];
+		while (padded.length < width) {
+			padded.push("");
+		}
+		return padded;
+	});
 	const lines: string[] = [];
 	lines.push("| " + norm[0].join(" | ") + " |");
 	lines.push("| " + norm[0].map(() => "---").join(" | ") + " |");

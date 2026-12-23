@@ -1,8 +1,8 @@
 {
   "id": "egov-law-sync",
   "name": "e-Gov Law Sync",
-  "version": "0.1.3",
-  "minAppVersion": "1.5.0",
+  "version": "0.1.4",
+  "minAppVersion": "1.6.6",
   "description": "Sync Japanese statutes from e-Gov Law API v2 into per-article Markdown notes with index and ledger.",
   "author": "shuseiono",
   "isDesktopOnly": false

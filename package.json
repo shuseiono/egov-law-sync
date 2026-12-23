@@ -1,6 +1,6 @@
 {
   "name": "egov-law-sync",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Sync Japanese statutes from e-Gov Law API v2 into Obsidian Markdown.",
   "main": "main.js",
   "scripts": {
